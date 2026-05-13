@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Gur Letër Gërsher - Engjell Kurteshi</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/handpose@0.0.7/dist/handpose.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Exo+2:wght@300;400;600;700&display=swap');
+
+    :root {
+      --primary: #0ea5e9;
+      --accent: #f59e0b;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --dark: #0f172a;
+      --dark2: #1e293b;
+      --dark3: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: var(--dark);
+      color: var(--text);
+      font-family: 'Exo 2', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animated starfield background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 20% 50%, rgba(14,165,233,0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 20%, rgba(245,158,11,0.06) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 80%, rgba(34,197,94,0.05) 0%, transparent 50%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 20px 16px;
+    }
+
+    /* Header */
+    header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .game-title {
+      font-family: 'Orbitron', monospace;
+      font-size: clamp(1.6rem, 4vw, 2.6rem);
+      font-weight: 900;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: 2px;
+      text-shadow: none;
+      line-height: 1.2;
+      margin-bottom: 8px;
+    }
+
+    .game-subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 300;
+    }
+
+    /* Score board */
+    .scoreboard {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .score-card {
+      background: var(--dark2);
+      border: 1px solid var(--dark3);
+      border-radius: 16px;
+      padding: 16px 32px;
+      text-align: center;
+      min-width: 130px;
+      transition: transform 0.2s, border-color 0.3s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .score-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+
+    .score-card.player::before { background: linear-gradient(135deg, rgba(14,165,233,0.1), transparent); }
+    .score-card.robot::before  { background: linear-gradient(135deg, rgba(245,158,11,0.1), transparent); }
+
+    .score-card.winner::before { opacity: 1; }
+    .score-card.winner { transform: scale(1.05); }
+
+    .score-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .score-card.player .score-label { color: var(--primary); }
+    .score-card.robot  .score-label { color: var(--accent); }
+
+    .score-number {
+      font-family: 'Orbitron', monospace;
+      font-size: 2.8rem;
+      font-weight: 900;
+      line-height: 1;
+    }
+
+    .score-card.player .score-number { color: var(--primary); }
+    .score-card.robot  .score-number { color: var(--accent); }
+
+    .vs-badge {
+      font-family: 'Orbitron', monospace;
+      font-size: 1.4rem;
+      font-weight: 900;
+      color: var(--muted);
+      padding: 8px;
+    }
+
+    /* Arena */
+    .arena {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .arena-side {
+      background: var(--dark2);
+      border: 1px solid var(--dark3);
+      border-radius: 20px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .arena-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 18px;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: 1px;
+      border-bottom: 1px solid var(--dark3);
+      text-transform: uppercase;
+    }
+
+    .arena-side.player-side .arena-label { color: var(--primary); }
+    .arena-side.robot-side  .arena-label { color: var(--accent); }
+
+    .arena-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+
+    .player-side .arena-dot { background: var(--primary); }
+    .robot-side  .arena-dot { background: var(--accent); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(1.4); }
+    }
+
+    /* Webcam area */
+    .webcam-wrapper {
+      position: relative;
+      aspect-ratio: 4/3;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: none;
+    }
+
+    #canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+    }
+
+    .cam-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      color: var(--muted);
+      padding: 30px;
+      text-align: center;
+    }
+
+    .cam-placeholder svg {
+      width: 60px; height: 60px;
+      opacity: 0.4;
+    }
+
+    .cam-placeholder p { font-size: 0.85rem; }
+
+    /* Detection overlay */
+    .gesture-overlay {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15,23,42,0.85);
+      border: 1px solid var(--primary);
+      border-radius: 10px;
+      padding: 6px 18px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--primary);
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+      transition: all 0.3s;
+      display: none;
+    }
+
+    /* Robot display */
+    .robot-display {
+      aspect-ratio: 4/3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 20px;
+      background: linear-gradient(135deg, rgba(245,158,11,0.03), transparent);
+    }
+
+    .robot-face {
+      width: 90px; height: 90px;
+      background: var(--dark3);
+      border-radius: 18px;
+      border: 2px solid var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.2rem;
+      box-shadow: 0 0 20px rgba(245,158,11,0.2);
+      transition: all 0.4s;
+    }
+
+    .robot-face.thinking {
+      animation: robotThink 0.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes robotThink {
+      from { transform: rotate(-5deg) scale(0.95); border-color: var(--accent); }
+      to   { transform: rotate(5deg)  scale(1.05); border-color: var(--primary); }
+    }
+
+    .robot-move-label {
+      font-family: 'Orbitron', monospace;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 2px;
+    }
+
+    /* Result panel */
+    .result-panel {
+      background: var(--dark2);
+      border: 1px solid var(--dark3);
+      border-radius: 16px;
+      padding: 16px 24px;
+      text-align: center;
+      margin-bottom: 20px;
+      min-height: 72px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 4px;
+      transition: all 0.4s;
+    }
+
+    .result-panel .round-result {
+      font-family: 'Orbitron', monospace;
+      font-size: 1.5rem;
+      font-weight: 900;
+      letter-spacing: 3px;
+    }
+
+    .result-panel.win  { border-color: var(--success); background: rgba(34,197,94,0.08); }
+    .result-panel.lose { border-color: var(--danger);  background: rgba(239,68,68,0.08); }
+    .result-panel.draw { border-color: var(--accent);  background: rgba(245,158,11,0.08); }
+
+    .result-panel.win  .round-result { color: var(--success); }
+    .result-panel.lose .round-result { color: var(--danger); }
+    .result-panel.draw .round-result { color: var(--accent); }
+
+    .result-detail { color: var(--muted); font-size: 0.85rem; }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      font-family: 'Exo 2', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 12px 28px;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      transition: all 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(255,255,255,0.1);
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+
+    .btn:hover::after { opacity: 1; }
+    .btn:active { transform: scale(0.96); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), #0284c7);
+      color: #fff;
+      box-shadow: 0 4px 15px rgba(14,165,233,0.3);
+    }
+
+    .btn-primary:hover { box-shadow: 0 6px 20px rgba(14,165,233,0.5); }
+
+    .btn-danger {
+      background: linear-gradient(135deg, var(--danger), #dc2626);
+      color: #fff;
+      box-shadow: 0 4px 15px rgba(239,68,68,0.3);
+    }
+
+    .btn-success {
+      background: linear-gradient(135deg, var(--success), #16a34a);
+      color: #fff;
+      box-shadow: 0 4px 15px rgba(34,197,94,0.3);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Countdown */
+    .countdown-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15,23,42,0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      z-index: 100;
+      display: none;
+      backdrop-filter: blur(6px);
+    }
+
+    .countdown-number {
+      font-family: 'Orbitron', monospace;
+      font-size: clamp(5rem, 20vw, 10rem);
+      font-weight: 900;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: countAnim 0.9s ease-in-out;
+    }
+
+    @keyframes countAnim {
+      0%   { transform: scale(2); opacity: 0; }
+      40%  { transform: scale(1); opacity: 1; }
+      80%  { transform: scale(0.9); opacity: 1; }
+      100% { transform: scale(0.85); opacity: 0; }
+    }
+
+    .countdown-label {
+      font-size: 1.3rem;
+      color: var(--muted);
+      letter-spacing: 3px;
+      text-transform: uppercase;
+    }
+
+    /* History */
+    .history-section {
+      background: var(--dark2);
+      border: 1px solid var(--dark3);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+
+    .history-title {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .history-list {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--dark3);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      border-left: 3px solid transparent;
+      animation: slideIn 0.3s ease;
+    }
+
+    @keyframes slideIn {
+      from { transform: translateY(-10px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+
+    .history-item.win  { border-left-color: var(--success); }
+    .history-item.lose { border-left-color: var(--danger); }
+    .history-item.draw { border-left-color: var(--accent); }
+
+    /* Instructions */
+    .instructions {
+      background: var(--dark2);
+      border: 1px solid var(--dark3);
+      border-radius: 16px;
+      padding: 18px 24px;
+      margin-bottom: 20px;
+    }
+
+    .instructions h3 {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .gesture-guide {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .gesture-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: var(--dark3);
+      border-radius: 12px;
+      padding: 14px 20px;
+      min-width: 90px;
+      transition: transform 0.2s;
+    }
+
+    .gesture-item:hover { transform: translateY(-3px); }
+
+    .gesture-icon { font-size: 2rem; }
+
+    .gesture-name {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+    }
+
+    /* Status bar */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--dark2);
+      border: 1px solid var(--dark3);
+      border-radius: 12px;
+      padding: 10px 18px;
+      margin-bottom: 20px;
+      font-size: 0.85rem;
+    }
+
+    .status-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .status-dot.red    { background: var(--danger); }
+    .status-dot.green  { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .status-dot.yellow { background: var(--accent); animation: pulse 1s infinite; }
+
+    .status-text { color: var(--muted); flex: 1; }
+
+    /* Footer */
+    footer {
+      text-align: center;
+      padding: 24px 0 8px;
+      color: var(--muted);
+      font-size: 0.75rem;
+      letter-spacing: 1px;
+      border-top: 1px solid var(--dark3);
+    }
+
+    footer strong { color: var(--primary); }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      .arena { grid-template-columns: 1fr; }
+      .score-card { min-width: 90px; padding: 12px 20px; }
+      .score-number { font-size: 2rem; }
+    }
+
+    /* Win flash */
+    @keyframes winFlash {
+      0%, 100% { box-shadow: 0 0 0 rgba(34,197,94,0); }
+      50%       { box-shadow: 0 0 30px rgba(34,197,94,0.5); }
+    }
+
+    .flash-win  { animation: winFlash 0.5s ease 3; }
+
+    @keyframes loseFlash {
+      0%, 100% { box-shadow: 0 0 0 rgba(239,68,68,0); }
+      50%       { box-shadow: 0 0 30px rgba(239,68,68,0.5); }
+    }
+
+    .flash-lose { animation: loseFlash 0.5s ease 3; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="game-title">GUR · LETER · GERSHER</div>
+    <div class="game-subtitle">Luaj kundër Robotit me kamerën tënde</div>
+  </header>
+
+  <!-- Scoreboard -->
+  <div class="scoreboard">
+    <div class="score-card player" id="playerCard">
+      <div class="score-label">Ti</div>
+      <div class="score-number" id="playerScore">0</div>
+    </div>
+    <div class="vs-badge">VS</div>
+    <div class="score-card robot" id="robotCard">
+      <div class="score-label">Roboti</div>
+      <div class="score-number" id="robotScore">0</div>
+    </div>
+  </div>
+
+  <!-- Status bar -->
+  <div class="status-bar">
+    <div class="status-dot red" id="statusDot"></div>
+    <span class="status-text" id="statusText">Kamera nuk është e aktivizuar</span>
+  </div>
+
+  <!-- Arena -->
+  <div class="arena">
+    <div class="arena-side player-side">
+      <div class="arena-label">
+        <div class="arena-dot"></div>
+        Lëvizja jote
+      </div>
+      <div class="webcam-wrapper">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+        <div class="cam-placeholder" id="camPlaceholder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M15 10l4.553-2.069A1 1 0 0121 8.82v6.36a1 1 0 01-1.447.889L15 14M3 8a2 2 0 012-2h10a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z"/>
+          </svg>
+          <p>Kliko "Fillo Lojën" për të aktivizuar kamerën</p>
+        </div>
+        <div class="gesture-overlay" id="gestureOverlay"></div>
+      </div>
+    </div>
+
+    <div class="arena-side robot-side">
+      <div class="arena-label">
+        <div class="arena-dot"></div>
+        Lëvizja e Robotit
+      </div>
+      <div class="robot-display">
+        <div class="robot-face" id="robotFace">🤖</div>
+        <div class="robot-move-label" id="robotMoveLabel">Duke pritur...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div class="result-panel" id="resultPanel">
+    <div class="round-result" id="roundResult">Gati për të luajtur?</div>
+    <div class="result-detail" id="resultDetail">Aktivizo kamerën dhe trego gjestin tënd</div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn btn-primary" id="startBtn" onclick="startGame()">Fillo Lojën</button>
+    <button class="btn btn-success" id="playBtn" onclick="triggerRound()" disabled>Luaj Raundin</button>
+    <button class="btn btn-danger" id="resetBtn" onclick="resetGame()" disabled>Rifillo</button>
+  </div>
+
+  <!-- Instructions -->
+  <div class="instructions">
+    <h3>Si të luash</h3>
+    <div class="gesture-guide">
+      <div class="gesture-item">
+        <div class="gesture-icon">✊</div>
+        <div class="gesture-name">Guri</div>
+      </div>
+      <div class="gesture-item">
+        <div class="gesture-icon">🖐️</div>
+        <div class="gesture-name">Letra</div>
+      </div>
+      <div class="gesture-item">
+        <div class="gesture-icon">✌️</div>
+        <div class="gesture-name">Gërshërët</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="history-section">
+    <div class="history-title">Historiku i raundit</div>
+    <div class="history-list" id="historyList">
+      <span style="color:var(--muted); font-size:0.8rem;">Ende nuk ka raunde të luajtura</span>
+    </div>
+  </div>
+
+  <footer>
+    &copy; 2026 <strong>Engjell Kurteshi</strong> &mdash; GAME &bull; Të gjitha të drejtat e rezervuara
+  </footer>
+</div>
+
+<!-- Countdown overlay -->
+<div class="countdown-overlay" id="countdownOverlay">
+  <div class="countdown-label">Përgatitu!</div>
+  <div class="countdown-number" id="countdownNumber">3</div>
+</div>
+
+<script>
+  // ===================== STATE =====================
+  let model = null;
+  let video = null;
+  let canvas = null;
+  let ctx = null;
+  let playerScore = 0;
+  let robotScore  = 0;
+  let roundCount  = 0;
+  let detecting   = false;
+  let gameActive  = false;
+  let detectionLoop = null;
+  let history = [];
+
+  const MOVES = ['GUR', 'LETER', 'GERSHER'];
+  const MOVE_EMOJI = { GUR: '✊', LETER: '🖐️', GERSHER: '✌️' };
+
+  // ===================== INIT =====================
+  window.addEventListener('load', () => {
+    video  = document.getElementById('video');
+    canvas = document.getElementById('canvas');
+    ctx    = canvas.getContext('2d');
+    setStatus('red', 'Kamera nuk është e aktivizuar. Kliko "Fillo Lojën".');
+  });
+
+  // ===================== GAME START =====================
+  async function startGame() {
+    document.getElementById('startBtn').disabled = true;
+    setStatus('yellow', 'Duke aktivizuar kamerën...');
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+      video.srcObject = stream;
+      video.style.display = 'block';
+      document.getElementById('camPlaceholder').style.display = 'none';
+
+      await new Promise(resolve => video.addEventListener('loadeddata', resolve, { once: true }));
+      canvas.width  = video.videoWidth  || 640;
+      canvas.height = video.videoHeight || 480;
+
+      setStatus('yellow', 'Duke ngarkuar modelin AI...');
+      model = await handpose.load();
+
+      gameActive = true;
+      setStatus('green', 'Gati! Kliko "Luaj Raundin" dhe trego gjestin tënd.');
+
+      document.getElementById('playBtn').disabled  = false;
+      document.getElementById('resetBtn').disabled = false;
+      startDetectionLoop();
+    } catch (e) {
+      setStatus('red', 'Gabim: ' + (e.message || 'Kamera nuk u aktivizua.'));
+      document.getElementById('startBtn').disabled = false;
+    }
+  }
+
+  // ===================== CONTINUOUS DETECTION =====================
+  function startDetectionLoop() {
+    async function loop() {
+      if (!gameActive) return;
+      if (model && video.readyState === 4) {
+        try {
+          const predictions = await model.estimateHands(video);
+          drawHands(predictions);
+          if (!detecting && predictions.length > 0) {
+            const gesture = classifyGesture(predictions[0].landmarks);
+            const overlay = document.getElementById('gestureOverlay');
+            overlay.style.display = 'block';
+            overlay.textContent = MOVE_EMOJI[gesture] + ' ' + gesture;
+          } else if (!detecting) {
+            const overlay = document.getElementById('gestureOverlay');
+            overlay.style.display = 'none';
+          }
+        } catch (_) {}
+      }
+      detectionLoop = requestAnimationFrame(loop);
+    }
+    loop();
+  }
+
+  // ===================== HAND DRAWING =====================
+  function drawHands(predictions) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!predictions || predictions.length === 0) return;
+
+    const p = predictions[0];
+    const lm = p.landmarks;
+
+    const connections = [
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [0,9],[9,10],[10,11],[11,12],
+      [0,13],[13,14],[14,15],[15,16],
+      [0,17],[17,18],[18,19],[19,20],
+      [5,9],[9,13],[13,17]
+    ];
+
+    ctx.strokeStyle = 'rgba(14,165,233,0.7)';
+    ctx.lineWidth = 2;
+    connections.forEach(([a, b]) => {
+      ctx.beginPath();
+      ctx.moveTo(lm[a][0], lm[a][1]);
+      ctx.lineTo(lm[b][0], lm[b][1]);
+      ctx.stroke();
+    });
+
+    lm.forEach((pt, i) => {
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], i === 0 ? 7 : 4, 0, 2 * Math.PI);
+      ctx.fillStyle = i === 0 ? 'rgba(245,158,11,0.9)' : 'rgba(14,165,233,0.9)';
+      ctx.fill();
+    });
+  }
+
+  // ===================== GESTURE CLASSIFICATION =====================
+  function classifyGesture(lm) {
+    const fingersUp = [];
+
+    // Thumb: compare tip x to IP joint x (mirrored video)
+    const thumbUp = lm[4][0] < lm[3][0];
+    fingersUp.push(thumbUp ? 1 : 0);
+
+    // Other fingers: tip y < pip y
+    const pairs = [[8,6],[12,10],[16,14],[20,18]];
+    pairs.forEach(([tip, pip]) => {
+      fingersUp.push(lm[tip][1] < lm[pip][1] ? 1 : 0);
+    });
+
+    const count = fingersUp.reduce((a, b) => a + b, 0);
+
+    if (count <= 1) return 'GUR';
+    if (count >= 4) return 'LETER';
+    // Scissors: index + middle up, others down
+    if (fingersUp[1] === 1 && fingersUp[2] === 1 && fingersUp[3] === 0 && fingersUp[4] === 0) return 'GERSHER';
+    if (count === 2) return 'GERSHER';
+    return 'LETER';
+  }
+
+  // ===================== TRIGGER ROUND =====================
+  async function triggerRound() {
+    if (!gameActive || detecting) return;
+    detecting = true;
+    document.getElementById('playBtn').disabled = true;
+
+    await countdown();
+
+    setStatus('yellow', 'Duke kapur gjestin tënd...');
+
+    // Capture gesture
+    let playerMove = null;
+    for (let i = 0; i < 10; i++) {
+      try {
+        const predictions = await model.estimateHands(video);
+        if (predictions.length > 0) {
+          playerMove = classifyGesture(predictions[0].landmarks);
+          break;
+        }
+      } catch (_) {}
+      await sleep(80);
+    }
+
+    if (!playerMove) {
+      playerMove = 'GUR';
+      setStatus('yellow', 'Asnjë dorë u zbulua – u zgjodh GUR automatikisht.');
+    }
+
+    // Robot move
+    const robotFace = document.getElementById('robotFace');
+    robotFace.classList.add('thinking');
+    await sleep(700);
+
+    const robotMove = MOVES[Math.floor(Math.random() * 3)];
+    robotFace.classList.remove('thinking');
+    robotFace.textContent = MOVE_EMOJI[robotMove];
+    document.getElementById('robotMoveLabel').textContent = robotMove;
+
+    // Determine winner
+    const result = getResult(playerMove, robotMove);
+    roundCount++;
+    displayResult(result, playerMove, robotMove);
+    updateHistory(result, playerMove, robotMove);
+    updateScores(result);
+
+    setStatus('green', 'Kliko "Luaj Raundin" për raundin tjetër.');
+    document.getElementById('playBtn').disabled = false;
+    detecting = false;
+  }
+
+  // ===================== COUNTDOWN =====================
+  function countdown() {
+    return new Promise(resolve => {
+      const overlay = document.getElementById('countdownOverlay');
+      const numEl   = document.getElementById('countdownNumber');
+      overlay.style.display = 'flex';
+      let n = 3;
+
+      function tick() {
+        numEl.textContent = n > 0 ? n : 'TREGO!';
+        numEl.style.animation = 'none';
+        void numEl.offsetWidth;
+        numEl.style.animation = 'countAnim 0.9s ease-in-out';
+
+        if (n === 0) {
+          setTimeout(() => {
+            overlay.style.display = 'none';
+            resolve();
+          }, 700);
+        } else {
+          n--;
+          setTimeout(tick, 900);
+        }
+      }
+      tick();
+    });
+  }
+
+  // ===================== RESULT LOGIC =====================
+  function getResult(player, robot) {
+    if (player === robot) return 'draw';
+    if (
+      (player === 'GUR'     && robot === 'GERSHER') ||
+      (player === 'LETER'   && robot === 'GUR')     ||
+      (player === 'GERSHER' && robot === 'LETER')
+    ) return 'win';
+    return 'lose';
+  }
+
+  function displayResult(result, playerMove, robotMove) {
+    const panel  = document.getElementById('resultPanel');
+    const rr     = document.getElementById('roundResult');
+    const detail = document.getElementById('resultDetail');
+
+    panel.className = 'result-panel ' + result;
+
+    const messages = {
+      win:  ['FITOVE!', 'Bravo! Ishe më i zoti sot!', 'Fantastike! Vazhdoni kështu!'],
+      lose: ['HUMBËT!', 'Roboti ishte më i miri këtë herë.', 'Mos u dorzoni, provoni sërish!'],
+      draw: ['BARAZIM!', 'Menduam njësoj!', 'Barazim! Kush do fitojë?']
+    };
+
+    const msgs = messages[result];
+    rr.textContent     = msgs[0];
+    detail.textContent = `Ti: ${MOVE_EMOJI[playerMove]} ${playerMove}  vs  Roboti: ${MOVE_EMOJI[robotMove]} ${robotMove} — ${msgs[Math.floor(Math.random() * (msgs.length - 1)) + 1]}`;
+
+    // Flash score card
+    const playerCard = document.getElementById('playerCard');
+    const robotCard  = document.getElementById('robotCard');
+    playerCard.classList.remove('winner','flash-win','flash-lose');
+    robotCard.classList.remove('winner','flash-win','flash-lose');
+
+    if (result === 'win') {
+      playerCard.classList.add('winner', 'flash-win');
+    } else if (result === 'lose') {
+      robotCard.classList.add('winner', 'flash-lose');
+    }
+  }
+
+  function updateScores(result) {
+    if (result === 'win')  playerScore++;
+    if (result === 'lose') robotScore++;
+    document.getElementById('playerScore').textContent = playerScore;
+    document.getElementById('robotScore').textContent  = robotScore;
+  }
+
+  function updateHistory(result, playerMove, robotMove) {
+    history.unshift({ result, playerMove, robotMove, round: roundCount });
+    if (history.length > 10) history.pop();
+
+    const list = document.getElementById('historyList');
+    list.innerHTML = '';
+
+    history.forEach(h => {
+      const item = document.createElement('div');
+      item.className = 'history-item ' + h.result;
+      const label = h.result === 'win' ? 'FIT' : h.result === 'lose' ? 'HUM' : 'BAR';
+      item.innerHTML = `<span>#${h.round}</span> <span>${MOVE_EMOJI[h.playerMove]}</span> <span style="color:var(--muted)">vs</span> <span>${MOVE_EMOJI[h.robotMove]}</span> <span style="font-weight:700;margin-left:4px">${label}</span>`;
+      list.appendChild(item);
+    });
+  }
+
+  // ===================== RESET =====================
+  function resetGame() {
+    playerScore = 0;
+    robotScore  = 0;
+    roundCount  = 0;
+    history     = [];
+    detecting   = false;
+
+    document.getElementById('playerScore').textContent = '0';
+    document.getElementById('robotScore').textContent  = '0';
+    document.getElementById('robotFace').textContent   = '🤖';
+    document.getElementById('robotMoveLabel').textContent = 'Duke pritur...';
+    document.getElementById('roundResult').textContent = 'Gati për të luajtur?';
+    document.getElementById('resultDetail').textContent = 'Aktivizo kamerën dhe trego gjestin tënd';
+    document.getElementById('resultPanel').className   = 'result-panel';
+    document.getElementById('historyList').innerHTML   = '<span style="color:var(--muted); font-size:0.8rem;">Ende nuk ka raunde të luajtura</span>';
+    document.getElementById('gestureOverlay').style.display = 'none';
+    document.getElementById('playerCard').classList.remove('winner','flash-win','flash-lose');
+    document.getElementById('robotCard').classList.remove('winner','flash-win','flash-lose');
+    document.getElementById('playBtn').disabled = false;
+
+    if (gameActive) {
+      setStatus('green', 'Loja u rifillu. Kliko "Luaj Raundin" për të filluar.');
+    }
+  }
+
+  // ===================== HELPERS =====================
+  function setStatus(color, text) {
+    const dot  = document.getElementById('statusDot');
+    const span = document.getElementById('statusText');
+    dot.className  = 'status-dot ' + color;
+    span.textContent = text;
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+</body>
+</html>
